@@ -1,24 +1,7 @@
-import type { SubscriptionProbeModel } from "./types.ts";
 import type { SubscriptionProviderConfig } from "./subscription-probe.ts";
 import { KIMI_CODING_USAGE_URL } from "./config.ts";
 import { parseKimiUsagePayload } from "./kimi.ts";
 import { BIGMODEL_QUOTA_URL, parseZaiPlan, parseZaiUsagePayload, ZAI_QUOTA_URL } from "./zai.ts";
-
-function model(
-	id: string,
-	api: SubscriptionProbeModel["api"],
-	endpoint: string,
-	costRank: number,
-): SubscriptionProbeModel {
-	return { id, api, endpoint, costRank };
-}
-
-const OPENCODE_ZEN_MODELS: SubscriptionProbeModel[] = [
-	model("big-pickle", "openai-completions", "https://opencode.ai/zen/v1/chat/completions", 0),
-	model("deepseek-v4-flash-free", "openai-completions", "https://opencode.ai/zen/v1/chat/completions", 1),
-	model("gpt-5-nano", "openai-responses", "https://opencode.ai/zen/v1/responses", 2),
-	model("claude-haiku-4-5", "anthropic-messages", "https://opencode.ai/zen/v1/messages", 3),
-];
 
 export const SUBSCRIPTION_PROVIDERS: SubscriptionProviderConfig[] = [
 	{

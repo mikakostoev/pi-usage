@@ -15,7 +15,6 @@ import type {
 	UsageContext,
 	UsageSnapshot,
 } from "./types.ts";
-import { USAGE_WIDGET_HELP } from "./config.ts";
 import {
 	clampPercent,
 	formatDuration,
@@ -112,6 +111,35 @@ function windowLines(
 /** Section divider plus a "title subtitle" heading line. */
 function sectionLines(fmt: Fmt, title: string, titleColor: ThemeColor, subtitle: string): string[] {
 	return [fmt("dim", DIVIDER), `${fmt(titleColor, title)} ${fmt("dim", subtitle)}`];
+}
+
+const ROW_LABEL_WIDTH = 12;
+
+/** One aligned accounting row: "  label:      value detail". */
+function alignedRow(label: string, value: string, fmt: Fmt, detail = ""): string {
+	return `  ${fmt("dim", `${label}:`.padEnd(ROW_LABEL_WIDTH))}${value}${fmt("dim", detail)}`;
+}
+
+interface QuotaRow {
+	label: string;
+	usedPercent?: number;
+	resetAt?: number;
+	resetAfterSeconds?: number;
+	extra?: string;
+}
+
+/** Aligned "  label:      42% used resets in 2h" rows shared by all quota reports. */
+function quotaRows(rows: QuotaRow[], fmt: Fmt, useColor: boolean): string[] {
+	const lines: string[] = [];
+	for (const row of rows) {
+		if (row.usedPercent === undefined) continue;
+		const expired = quotaWindowIsExpired(row);
+		const percent = expired ? "-- used" : `${Math.round(clampPercent(row.usedPercent))}% used`;
+		const value = useColor ? fmt(expired ? "dim" : usageColor(row.usedPercent), percent) : percent;
+		const reset = expired ? " stale" : resetPhrase(row.resetAt, row.resetAfterSeconds);
+		lines.push(alignedRow(row.label, value, fmt, `${row.extra ?? ""}${reset}`));
+	}
+	return lines;
 }
 
 interface ProbeDetails {
@@ -242,12 +270,16 @@ export function renderCopilotWindows(copilot: CopilotUsage, fmt: Fmt, useColor: 
 
 // ───────── Rendering: Generic Subscription Providers ─────────
 
-export function renderSubscriptionWindows(subscription: SubscriptionUsage, fmt: Fmt, useColor: boolean): string[] {
-	const windows: UsageWindowLine[] = [
+function subscriptionQuotaRows(subscription: SubscriptionUsage): QuotaRow[] {
+	return [
 		{ label: "rolling", ...subscription.rolling },
-		{ label: "week", ...subscription.weekly },
-		{ label: "month", ...subscription.monthly },
+		{ label: "weekly", ...subscription.weekly },
+		{ label: "monthly", ...subscription.monthly },
 	];
+}
+
+export function renderSubscriptionWindows(subscription: SubscriptionUsage, fmt: Fmt, useColor: boolean): string[] {
+	const windows = subscriptionQuotaRows(subscription);
 	const plan = subscription.plan ? sanitizeDisplayText(subscription.plan, 32) : "";
 
 	return [
@@ -257,7 +289,7 @@ export function renderSubscriptionWindows(subscription: SubscriptionUsage, fmt: 
 			STATUS_COLOR[subscription.status],
 			`— ${GO_STATUS_TEXT[subscription.status]}${plan ? ` · ${plan}` : ""}`,
 		),
-		...windowLines(windows, 7, fmt, useColor, " used"),
+		...quotaRows(windows, fmt, useColor),
 		...detailLines(subscription, subscription.shortLabel, windows.some((window) => window.usedPercent !== undefined), fmt),
 	];
 }
@@ -265,7 +297,18 @@ export function renderSubscriptionWindows(subscription: SubscriptionUsage, fmt: 
 // ───────── Rendering: Go Windows ─────────
 
 export function renderGoWindows(go: OpenCodeGoUsage, fmt: Fmt, useColor: boolean): string[] {
-	const lines = renderSubscriptionWindows(go, fmt, useColor);
+	const windows = subscriptionQuotaRows(go);
+	const plan = go.plan ? sanitizeDisplayText(go.plan, 32) : "";
+	const lines = [
+		...sectionLines(
+			fmt,
+			`${statusIcon(go.status)} ${go.label}`,
+			STATUS_COLOR[go.status],
+			`— ${GO_STATUS_TEXT[go.status]}${plan ? ` · ${plan}` : ""}`,
+		),
+		...quotaRows(windows, fmt, useColor),
+		...detailLines(go, go.shortLabel, windows.some((window) => window.usedPercent !== undefined), fmt),
+	];
 	if (go.quotaError) lines.push(`  ${fmt("dim", `quota: ${sanitizeDisplayText(go.quotaError, 80)}`)}`);
 	return lines;
 }
@@ -368,47 +411,60 @@ export const deepseekFooter = deepSeekFooter;
 
 // ───────── Vercel AI Gateway Accounting ─────────
 
-function vercelAiGatewayBodyLines(usage: VercelAiGatewayUsage, fmt: Fmt): string[] {
+function vercelAiGatewayBodyLines(usage: VercelAiGatewayUsage, fmt: Fmt, useColor: boolean): string[] {
 	const lines: string[] = [];
-	const row = (label: string, value: string, detail = "") =>
-		`  ${fmt("dim", `${label}:`.padEnd(12))}${value}${fmt("dim", detail)}`;
 	const tokenPass = usage.tokenPass;
 	if (tokenPass?.remaining !== undefined) {
 		const exhausted = tokenPass.remaining <= 0;
-		const reset = resetPhrase(tokenPass.resetsAt);
 		const usedPercent = tokenPass.granted !== undefined && tokenPass.granted > 0
 			? clampPercent((tokenPass.granted - tokenPass.remaining) / tokenPass.granted * 100)
 			: undefined;
-		const summary = usedPercent !== undefined
-			? `${Math.round(usedPercent)}% used`
-			: `$${Math.max(0, tokenPass.remaining).toFixed(2)} left`;
-		lines.push(row("token pass", fmt(exhausted ? "warning" : "accent", summary), reset));
+		if (usedPercent !== undefined) {
+			lines.push(...quotaRows([{ label: "token pass", usedPercent, resetAt: tokenPass.resetsAt }], fmt, useColor));
+		} else {
+			const summary = `$${Math.max(0, tokenPass.remaining).toFixed(2)} left`;
+			const value = useColor ? fmt(exhausted ? "warning" : "accent", summary) : summary;
+			lines.push(alignedRow("token pass", value, fmt, resetPhrase(tokenPass.resetsAt)));
+		}
 		const window = tokenPass.window;
 		if (window && (window.limit !== undefined || window.used !== undefined)) {
 			const used = window.used ?? 0;
 			const usedWindowPercent = window.limit !== undefined && window.limit > 0
 				? clampPercent(used / window.limit * 100)
 				: undefined;
-			const summary = usedWindowPercent !== undefined
-				? `${Math.round(usedWindowPercent)}% used`
-				: `${formatMoney(used)} used`;
-			const reset = resetPhrase(window.resetsAt);
 			const inactive = window.startedAt === undefined ? " (inactive)" : "";
-			lines.push(row("5h window", fmt("dim", `${summary}${inactive}${reset}`)));
+			if (usedWindowPercent !== undefined) {
+				lines.push(...quotaRows([
+					{ label: "5h window", usedPercent: usedWindowPercent, resetAt: window.resetsAt, extra: inactive },
+				], fmt, useColor));
+			} else {
+				const summary = `${formatMoney(used)} used`;
+				const value = useColor ? fmt("dim", summary) : summary;
+				lines.push(alignedRow("5h window", value, fmt, `${inactive}${resetPhrase(window.resetsAt)}`));
+			}
 		}
 	}
 	if (usage.balance !== undefined) {
 		const detail = usage.totalUsed !== undefined ? ` · used ${formatMoney(usage.totalUsed)}` : "";
-		lines.push(row("credit", fmt(usage.balance <= 0 ? "warning" : "accent", formatMoney(usage.balance)), detail));
+		const value = useColor
+			? fmt(usage.balance <= 0 ? "warning" : "accent", formatMoney(usage.balance))
+			: formatMoney(usage.balance);
+		lines.push(alignedRow("credit", value, fmt, detail));
 	}
 	if (usage.error) lines.push(`  ${fmt("warning", sanitizeDisplayText(usage.error, 120))}`);
 	return lines;
 }
 
-export function renderVercelAiGateway(usage: VercelAiGatewayUsage, fmt: Fmt): string[] {
+export function renderVercelAiGateway(usage: VercelAiGatewayUsage, fmt: Fmt, useColor = false): string[] {
 	const unavailable = usage.available === false;
-	const lines = sectionLines(fmt, "Vercel AI Gateway", unavailable ? "warning" : "accent", unavailable ? "— allowance exhausted" : "");
-	return [...lines, ...vercelAiGatewayBodyLines(usage, fmt)];
+	const status: GoModelStatus = unavailable ? "credits_error" : "available";
+	const lines = sectionLines(
+		fmt,
+		`${statusIcon(status)} Vercel AI Gateway`,
+		STATUS_COLOR[status],
+		`— ${unavailable ? "allowance exhausted" : GO_STATUS_TEXT[status]}`,
+	);
+	return [...lines, ...vercelAiGatewayBodyLines(usage, fmt, useColor)];
 }
 
 export function vercelAiGatewayFooter(usage: VercelAiGatewayUsage, fmt: Fmt): string {
@@ -487,11 +543,10 @@ interface UsageReportOptions {
 	fmt: Fmt;
 	bold: (text: string) => string;
 	useColor: boolean;
-	helpLine?: string;
 }
 
 function buildUsageReportLines(snapshot: UsageSnapshot, opts: UsageReportOptions): string[] {
-	const { fmt, bold, useColor, helpLine } = opts;
+	const { fmt, bold, useColor } = opts;
 	const lines: string[] = [];
 
 	lines.push(bold(fmt("accent", "⚡ Usage Limits")));
@@ -502,7 +557,7 @@ function buildUsageReportLines(snapshot: UsageSnapshot, opts: UsageReportOptions
 	if (snapshot.go) lines.push(...renderGoWindows(snapshot.go, fmt, useColor));
 	if (snapshot.openrouter) lines.push(...renderOpenRouter(snapshot.openrouter, fmt));
 	if (snapshot.deepseek) lines.push(...renderDeepSeek(snapshot.deepseek, fmt));
-	if (snapshot.vercelAiGateway) lines.push(...renderVercelAiGateway(snapshot.vercelAiGateway, fmt));
+	if (snapshot.vercelAiGateway) lines.push(...renderVercelAiGateway(snapshot.vercelAiGateway, fmt, useColor));
 	for (const usage of snapshot.moonshots ?? []) lines.push(...renderMoonshot(usage, fmt));
 	for (const usage of snapshot.minimax ?? []) {
 		if (usage.kind === "token-plan" && !usageHasData(usage)) continue;
@@ -510,11 +565,6 @@ function buildUsageReportLines(snapshot: UsageSnapshot, opts: UsageReportOptions
 	}
 	for (const subscription of snapshot.subscriptions) {
 		if (usageHasData(subscription)) lines.push(...renderSubscriptionWindows(subscription, fmt, useColor));
-	}
-
-	if (helpLine) {
-		lines.push(fmt("dim", DIVIDER));
-		lines.push(helpLine);
 	}
 
 	return lines;
@@ -537,12 +587,11 @@ export function buildUsageWidget(snapshot: UsageSnapshot, theme: Theme, loading:
 
 // ───────── Startup Message ─────────
 
-export function buildStartupUsageMessage(snapshot: UsageSnapshot, includeHelp: boolean): string {
+export function buildStartupUsageMessage(snapshot: UsageSnapshot): string {
 	const lines = buildUsageReportLines(snapshot, {
 		fmt: (_color, text) => text,
 		bold: (text) => text,
 		useColor: false,
-		helpLine: includeHelp ? USAGE_WIDGET_HELP : undefined,
 	});
 
 	return lines.join("\n");
@@ -560,7 +609,7 @@ export function buildLimitsMessage(snapshot: UsageSnapshot): string {
 	if (snapshot.vercelAiGateway) {
 		const unavailable = snapshot.vercelAiGateway.available === false;
 		heading("Vercel AI Gateway", unavailable ? "allowance exhausted" : undefined);
-		lines.push(...vercelAiGatewayBodyLines(snapshot.vercelAiGateway, fmt));
+		lines.push(...vercelAiGatewayBodyLines(snapshot.vercelAiGateway, fmt, false));
 	} else {
 		heading("Vercel AI Gateway", "no data");
 	}
@@ -568,19 +617,7 @@ export function buildLimitsMessage(snapshot: UsageSnapshot): string {
 	if (snapshot.go && usageHasData(snapshot.go)) {
 		const go = snapshot.go;
 		heading("OpenCode Go", go.status === "available" ? undefined : GO_STATUS_TEXT[go.status]);
-		const windows: Array<[string, UsageWindowLine | undefined]> = [
-			["rolling", go.rolling],
-			["weekly", go.weekly],
-			["monthly", go.monthly],
-		];
-		for (const [label, window] of windows) {
-			if (window?.usedPercent === undefined) continue;
-			const expired = quotaWindowIsExpired(window);
-			const percent = expired ? "--" : `${Math.round(clampPercent(window.usedPercent))}% used`;
-			const reset = expired ? " stale" : resetPhrase(window.resetAt, window.resetAfterSeconds);
-			const color = expired ? "dim" : usageColor(window.usedPercent);
-			lines.push(`  ${fmt("dim", `${label}:`.padEnd(12))}${fmt(color, percent)}${fmt("dim", reset)}`);
-		}
+		lines.push(...quotaRows(subscriptionQuotaRows(go), fmt, false));
 		if (go.quotaError) lines.push(`  ${fmt("dim", `quota: ${sanitizeDisplayText(go.quotaError, 80)}`)}`);
 	} else {
 		heading("OpenCode Go", "no data");
@@ -596,44 +633,6 @@ export function footerUsageColor(usedPercent: number): "dim" | "accent" | "warni
 	if (rounded >= 81) return "warning";
 	if (rounded >= 51) return "accent";
 	return "dim";
-}
-
-interface FooterWindow {
-	usedPercent?: number;
-	resetAt?: number;
-	resetAfterSeconds?: number;
-	suffix?: string;
-}
-
-/** Compact "42%w/2h" summary for one usage window. */
-function footerWindowSummary(window: FooterWindow & { usedPercent: number }, theme: Theme): string {
-	if (quotaWindowIsExpired(window)) return theme.fg("dim", `--${window.suffix ?? ""}`);
-	const reset = resetDuration(window.resetAt, window.resetAfterSeconds);
-	const used = `${Math.round(clampPercent(window.usedPercent))}%${window.suffix ?? ""}`;
-	return theme.fg(footerUsageColor(window.usedPercent), reset ? `${used}/${reset}` : used);
-}
-
-function footerQuotaParts(theme: Theme, windows: FooterWindow[]): string[] {
-	return windows
-		.filter((window): window is FooterWindow & { usedPercent: number } => window.usedPercent !== undefined)
-		.map((window) => footerWindowSummary(window, theme));
-}
-
-/** Join window summaries; fall back to a retry hint or a bare status icon. */
-function footerSummary(
-	theme: Theme,
-	windows: FooterWindow[],
-	status: GoModelStatus,
-	retryAfterSeconds?: number,
-	retryResetAt?: number,
-): string {
-	const parts = footerQuotaParts(theme, windows);
-	if (parts.length > 0) return parts.join(theme.fg("dim", ","));
-	const retryDuration = resetDuration(retryResetAt, retryAfterSeconds);
-	if ((status === "rate_limited" || status === "credits_error") && retryDuration) {
-		return theme.fg("warning", `limited/${retryDuration}`);
-	}
-	return theme.fg("dim", statusIcon(status));
 }
 
 export function updateFooterStatus(ctx: UsageContext, _snapshot: UsageSnapshot): void {

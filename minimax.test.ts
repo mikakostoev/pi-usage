@@ -490,7 +490,7 @@ test("MiniMax report and footer render token plan windows and useful balance det
 		currency: "CNY",
 		error: "HTTP 500",
 	}, plain), "error");
-	assert.match(buildStartupUsageMessage({ minimax: [tokenPlan, account], subscriptions: [] }, false), /MiniMax CN/);
+	assert.match(buildStartupUsageMessage({ minimax: [tokenPlan, account], subscriptions: [] }), /MiniMax CN/);
 
 	let status: string | undefined;
 	updateFooterStatus({

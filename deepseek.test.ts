@@ -78,7 +78,7 @@ test("DeepSeek report and footer display total and nonzero grant breakdown", () 
 	assert.equal(deepSeekFooter(usage, plain), "¥40.41");
 	assert.equal(deepSeekFooter({ amount: 2, currency: "USD", available: true }, plain), "$2.00");
 	assert.equal(deepSeekFooter({ error: "HTTP 500" }, plain), "error");
-	assert.match(buildStartupUsageMessage({ deepseek: usage, subscriptions: [] }, false), /DeepSeek/);
+	assert.match(buildStartupUsageMessage({ deepseek: usage, subscriptions: [] }), /DeepSeek/);
 	assert.match(renderDeepSeek({ amount: 0.5, currency: "CNY", available: false }, plain).join("\n"), /balance too low/);
 
 	let status: string | undefined;

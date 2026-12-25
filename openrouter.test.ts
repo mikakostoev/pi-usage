@@ -50,7 +50,7 @@ test("compact accounting footer and widget bar only for complete budget", () => 
 	assert.equal(formatMoney(-1), "-$1.00");
 	assert.match(renderOpenRouter(usage, plain).join("\n"), /key: [█░]+ \$6.30\/\$25/);
 	assert.doesNotMatch(renderOpenRouter({ budget: { limit: 25 }, creditRemaining: 42 }, plain).join("\n"), /[█░]/);
-	assert.match(buildStartupUsageMessage({ openrouter: usage, subscriptions: [] }, false), /OpenRouter/);
+	assert.match(buildStartupUsageMessage({ openrouter: usage, subscriptions: [] }), /OpenRouter/);
 	assert.equal(openRouterFooter({ dailySpend: 3, dailyResetAt: 1, budget: { used: 5, limit: 25, resetAt: 1 } }, plain), "--/d,--/$25");
 	assert.doesNotMatch(renderOpenRouter({ budget: { used: 5, limit: 25, resetAt: 1 } }, plain).join("\n"), /[█░]/);
 	const colored = openRouterFooter({ budget: { limit: 0, used: 0 }, creditRemaining: 0 }, (color, text) => `<${color}>${text}</${color}>`);

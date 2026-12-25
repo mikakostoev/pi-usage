@@ -10,7 +10,6 @@ export const WIDGET_ID = "pi-usage";
 export const USAGE_WIDGET_FLAG = "usage-widget";
 export const NO_USAGE_WIDGET_FLAG = "no-usage-widget";
 export const USAGE_CONFIG_FILE = "pi-usage.json";
-export const USAGE_WIDGET_HELP = `Widget disabled. Enable: add {"showWidget": true} to ${USAGE_CONFIG_FILE} or run with --${USAGE_WIDGET_FLAG}.`;
 export const CHECK_TIMEOUT_MS = 15_000;
 export const MAX_BODY_BYTES = 512_000;
 export const CODEX_PROBE_MODEL = "gpt-5.4-mini";

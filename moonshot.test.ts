@@ -93,7 +93,7 @@ test("Moonshot report and footer show balance with only useful breakdown detail"
 	const low = renderMoonshot({ ...intl, availableBalance: 0, voucherBalance: 0, cashBalance: 0, available: false }, plain).join("\n");
 	assert.match(low, /balance too low/);
 	assert.equal(moonshotFooter({ ...intl, error: "HTTP 500" }, plain), "error");
-	assert.match(buildStartupUsageMessage({ moonshots: [usage], subscriptions: [] }, false), /Moonshot AI/);
+	assert.match(buildStartupUsageMessage({ moonshots: [usage], subscriptions: [] }), /Moonshot AI/);
 
 	let status: string | undefined;
 	updateFooterStatus({

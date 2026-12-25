@@ -676,7 +676,7 @@ export default function (pi: ExtensionAPI) {
 				ctx.ui.notify("Some usage checks timed out", "warning");
 			}
 			if (notifyReport && !isUsageWidgetEnabled(ctx) && trigger !== "auto") {
-				ctx.ui.notify(buildStartupUsageMessage(currentSnapshot(), true), "info");
+				ctx.ui.notify(buildStartupUsageMessage(currentSnapshot()), "info");
 			}
 		} finally {
 			if (refreshController === controller) refreshController = undefined;

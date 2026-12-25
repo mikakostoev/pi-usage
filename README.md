@@ -14,7 +14,7 @@ This repository is a fork of [`mtrojnar/pi-usage`](https://github.com/mtrojnar/p
   - Shows `rolling` (5-hour), `weekly`, and `monthly` limits as percentages with reset times.
   - Keeps the dashboard quota fallback and model probe fallback for compatibility.
   - Adds the required `x-opencode-session` header to raw probe requests and updates the probe model list to current Go models (`deepseek-v4.1-flash` preferred).
-- **On-demand `/limit` command** (alias `/limits`) showing Vercel AI Gateway and OpenCode Go limits in one compact, consistent text style. OpenCode progress bars are omitted in this focused report.
+- **On-demand `/limit` command** (alias `/limits`) showing Vercel AI Gateway and OpenCode Go limits in one compact, consistent text style. Quota windows use the same aligned `label: value` rows in `/limit`, `/usage`, startup, and widget reports.
 - **Clean footer**: the extension no longer writes usage limits to the bottom status bar. Use `/limit` when you want to check limits.
 - **OpenCode Zen entry removed** in this fork because the setup targets OpenCode Go only.
 

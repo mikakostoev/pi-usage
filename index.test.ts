@@ -61,6 +61,7 @@ import {
 import { mergeConcurrentFields, runIsolatedTask } from "./src/concurrent.ts";
 import { readStoredCredential, resolveBoundProviderAuth } from "./src/auth.ts";
 import {
+	buildLimitsMessage,
 	buildStartupUsageMessage,
 	buildUsageWidget,
 	codexUsageHasData,
@@ -115,6 +116,7 @@ import type {
 	OpenCodeGoUsage,
 	SubscriptionUsage,
 	UsageContext,
+	UsageSnapshot,
 } from "./src/types.ts";
 
 // ───────── Test Fixtures ─────────
@@ -1578,7 +1580,7 @@ describe("checkSubscriptionProviderUsage with a usage endpoint", () => {
 		const expected = "Demo usage API: usage exploded; fallback probe: demo-model: probe exploded";
 		assert.equal(usage.errorMessage, expected);
 		assert.equal(usage.error, expected);
-		assert.ok(buildStartupUsageMessage({ subscriptions: [usage] }, false).includes(expected));
+		assert.ok(buildStartupUsageMessage({ subscriptions: [usage] }).includes(expected));
 	});
 
 	it("falls back after an unusable usage payload", async () => {
@@ -2386,6 +2388,60 @@ describe("renderGoWindows", () => {
 	});
 });
 
+// ───────── Unified quota rendering ─────────
+
+describe("unified quota rendering", () => {
+	const theme = {
+		fg: (_color: string, text: string) => text,
+		bold: (text: string) => text,
+	} as any;
+	const snapshot: UsageSnapshot = {
+		go: makeGoUsage({
+			rolling: { usedPercent: 20, remainingPercent: 80 },
+			weekly: { usedPercent: 40, remainingPercent: 60 },
+			monthly: { usedPercent: 60, remainingPercent: 40 },
+		}),
+		vercelAiGateway: {
+			available: true,
+			tokenPass: {
+				granted: 200,
+				remaining: 150,
+				window: { limit: 100, used: 10 },
+			},
+			balance: 5,
+			totalUsed: 0,
+		},
+		subscriptions: [],
+	};
+
+	it("renders Go and Vercel with the same aligned rows in full reports", () => {
+		const reports = [
+			buildUsageWidget(snapshot, theme, false).join("\n"),
+			buildStartupUsageMessage(snapshot),
+		];
+		for (const report of reports) {
+			assert.match(report, /✓ OpenCode Go — available/);
+			assert.match(report, /✓ Vercel AI Gateway — available/);
+			assert.match(report, /  rolling:    20% used/);
+			assert.match(report, /  weekly:     40% used/);
+			assert.match(report, /  monthly:    60% used/);
+			assert.match(report, /  token pass: 25% used/);
+			assert.match(report, /  5h window:  10% used \(inactive\)/);
+			assert.doesNotMatch(report, /[░█]/);
+		}
+	});
+
+	it("uses the same aligned rows in the focused /limit report", () => {
+		const report = buildLimitsMessage(snapshot);
+		assert.match(report, /  rolling:    20% used/);
+		assert.match(report, /  weekly:     40% used/);
+		assert.match(report, /  monthly:    60% used/);
+		assert.match(report, /  token pass: 25% used/);
+		assert.match(report, /  5h window:  10% used \(inactive\)/);
+		assert.doesNotMatch(report, /[░█]/);
+	});
+});
+
 // ───────── renderSubscriptionWindows ─────────
 
 describe("renderSubscriptionWindows", () => {
@@ -2514,26 +2570,22 @@ describe("buildUsageWidget", () => {
 // ───────── buildStartupUsageMessage ─────────
 
 describe("buildStartupUsageMessage", () => {
-	it("includes help when requested", () => {
-		const result = buildStartupUsageMessage({ subscriptions: [] }, true);
-		assert.match(result, /showWidget/);
-	});
-
-	it("omits help when not requested", () => {
-		const result = buildStartupUsageMessage({ subscriptions: [] }, false);
+	it("does not include widget help", () => {
+		const result = buildStartupUsageMessage({ subscriptions: [] });
 		assert.doesNotMatch(result, /showWidget/);
+		assert.doesNotMatch(result, /Widget disabled/);
 	});
 
 	it("renders both services", () => {
 		const codex = makeCodexUsage({ planType: "plus", primaryUsedPercent: 30, secondaryUsedPercent: 40 });
-		const result = buildStartupUsageMessage({ codex, go: makeGoUsage(), subscriptions: [] }, false);
+		const result = buildStartupUsageMessage({ codex, go: makeGoUsage(), subscriptions: [] });
 		assert.match(result, /Usage Limits/);
 		assert.match(result, /Codex/);
 		assert.match(result, /OpenCode Go/);
 	});
 
 	it("omits unconfigured services instead of showing 'not configured'", () => {
-		const result = buildStartupUsageMessage({ subscriptions: [] }, false);
+		const result = buildStartupUsageMessage({ subscriptions: [] });
 		assert.doesNotMatch(result, /not configured/);
 		assert.doesNotMatch(result, /Codex/);
 		assert.doesNotMatch(result, /OpenCode Go/);
@@ -2548,7 +2600,7 @@ describe("buildStartupUsageMessage", () => {
 			status: "available",
 			workingModel: "big-pickle",
 		};
-		const result = buildStartupUsageMessage({ subscriptions: [subscription] }, false);
+		const result = buildStartupUsageMessage({ subscriptions: [subscription] });
 		assert.match(result, /OpenCode Zen/);
 		assert.match(result, /big-pickle/);
 	});
