@@ -396,16 +396,21 @@ export async function checkSubscriptionProviderUsage(
 		signal,
 		request: async (model, probeSignal) => {
 			const resolved = await resolveProbeAuth(ctx, config.provider, model, auth);
+			const headers = probeHeaders(resolved, model);
+			if ((config.provider === "opencode" || config.provider === "opencode-go")
+				&& !Object.keys(headers).some((name) => name.toLowerCase() === "x-opencode-session")) {
+				headers["x-opencode-session"] = `pi-usage-${process.pid}`;
+			}
 			return fetchSameOrigin(resolved.endpoint, resolved.baseUrl, {
 				method: "POST",
-				headers: probeHeaders(resolved, model),
+				headers,
 				body: JSON.stringify(probeBody(model)),
 				signal: probeSignal,
 			});
 		},
 		parseHeaders: (headers, status, modelId) => parseSubscriptionUsageHeaders(config, headers, status, modelId)?.usage,
 		classifyError: (status, message) =>
-			isSubscriptionModelUnavailable(message)
+			isSubscriptionModelUnavailable(message) || /isn't included in OpenCode Go/i.test(message) || /free usage limit reached/i.test(message)
 				? "unavailable"
 				: status === 429 || status === 402 || isSubscriptionQuotaMessage(message)
 					? status === 402 || /credit|balance|quota.*exhausted/i.test(message)

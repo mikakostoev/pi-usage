@@ -243,6 +243,33 @@ export interface DeepSeekUsage {
 	error?: string;
 }
 
+/** Fixed 5-hour Token Pass window. Amounts are USD of Token Pass allowance. */
+export interface VercelAiGatewayTokenPassWindow {
+	limit?: number;
+	used?: number;
+	startedAt?: number;
+	resetsAt?: number;
+}
+
+/** Vercel Token Pass monthly allowance and fixed 5-hour window. */
+export interface VercelAiGatewayTokenPass {
+	granted?: number;
+	remaining?: number;
+	resetsAt?: number;
+	window?: VercelAiGatewayTokenPassWindow;
+}
+
+/** Cached Vercel AI Gateway credits and Token Pass accounting. Amounts are USD. */
+export interface VercelAiGatewayUsage {
+	/** Regular AI Gateway credit balance (does not include Token Pass allowance). */
+	balance?: number;
+	totalUsed?: number;
+	tokenPass?: VercelAiGatewayTokenPass;
+	/** False when both the regular balance and Token Pass allowance are exhausted. */
+	available?: boolean;
+	error?: string;
+}
+
 /** Parsed Moonshot/Kimi Open Platform account balance. */
 export interface MoonshotBalance {
 	availableBalance: number;
@@ -301,6 +328,7 @@ export type MinimaxUsage = MinimaxTokenPlanUsage | MinimaxAccountUsage;
 export interface UsageSnapshot {
 	openrouter?: OpenRouterUsage;
 	deepseek?: DeepSeekUsage;
+	vercelAiGateway?: VercelAiGatewayUsage;
 	moonshots?: MoonshotUsage[];
 	minimax?: MinimaxUsage[];
 	codex?: CodexUsage;

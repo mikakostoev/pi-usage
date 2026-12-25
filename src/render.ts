@@ -11,6 +11,7 @@ import type {
 	OpenCodeGoUsage,
 	OpenRouterUsage,
 	SubscriptionUsage,
+	VercelAiGatewayUsage,
 	UsageContext,
 	UsageSnapshot,
 } from "./types.ts";
@@ -365,6 +366,63 @@ export function deepSeekFooter(usage: DeepSeekUsage, fmt: Fmt): string {
 
 export const deepseekFooter = deepSeekFooter;
 
+// ───────── Vercel AI Gateway Accounting ─────────
+
+function vercelAiGatewayBodyLines(usage: VercelAiGatewayUsage, fmt: Fmt): string[] {
+	const lines: string[] = [];
+	const row = (label: string, value: string, detail = "") =>
+		`  ${fmt("dim", `${label}:`.padEnd(12))}${value}${fmt("dim", detail)}`;
+	const tokenPass = usage.tokenPass;
+	if (tokenPass?.remaining !== undefined) {
+		const exhausted = tokenPass.remaining <= 0;
+		const reset = resetPhrase(tokenPass.resetsAt);
+		const usedPercent = tokenPass.granted !== undefined && tokenPass.granted > 0
+			? clampPercent((tokenPass.granted - tokenPass.remaining) / tokenPass.granted * 100)
+			: undefined;
+		const summary = usedPercent !== undefined
+			? `${Math.round(usedPercent)}% used`
+			: `$${Math.max(0, tokenPass.remaining).toFixed(2)} left`;
+		lines.push(row("token pass", fmt(exhausted ? "warning" : "accent", summary), reset));
+		const window = tokenPass.window;
+		if (window && (window.limit !== undefined || window.used !== undefined)) {
+			const used = window.used ?? 0;
+			const usedWindowPercent = window.limit !== undefined && window.limit > 0
+				? clampPercent(used / window.limit * 100)
+				: undefined;
+			const summary = usedWindowPercent !== undefined
+				? `${Math.round(usedWindowPercent)}% used`
+				: `${formatMoney(used)} used`;
+			const reset = resetPhrase(window.resetsAt);
+			const inactive = window.startedAt === undefined ? " (inactive)" : "";
+			lines.push(row("5h window", fmt("dim", `${summary}${inactive}${reset}`)));
+		}
+	}
+	if (usage.balance !== undefined) {
+		const detail = usage.totalUsed !== undefined ? ` · used ${formatMoney(usage.totalUsed)}` : "";
+		lines.push(row("credit", fmt(usage.balance <= 0 ? "warning" : "accent", formatMoney(usage.balance)), detail));
+	}
+	if (usage.error) lines.push(`  ${fmt("warning", sanitizeDisplayText(usage.error, 120))}`);
+	return lines;
+}
+
+export function renderVercelAiGateway(usage: VercelAiGatewayUsage, fmt: Fmt): string[] {
+	const unavailable = usage.available === false;
+	const lines = sectionLines(fmt, "Vercel AI Gateway", unavailable ? "warning" : "accent", unavailable ? "— allowance exhausted" : "");
+	return [...lines, ...vercelAiGatewayBodyLines(usage, fmt)];
+}
+
+export function vercelAiGatewayFooter(usage: VercelAiGatewayUsage, fmt: Fmt): string {
+	const tokenPass = usage.tokenPass;
+	if (tokenPass?.remaining !== undefined && tokenPass.granted !== undefined && tokenPass.granted > 0) {
+		const left = clampPercent(tokenPass.remaining / tokenPass.granted * 100);
+		return fmt(usage.available === false ? "warning" : "dim", `${Math.round(left)}%`);
+	}
+	if (usage.balance !== undefined) {
+		return fmt(usage.available === false ? "warning" : "dim", formatMoney(usage.balance));
+	}
+	return usage.error ? fmt("warning", "error") : "";
+}
+
 // ───────── Moonshot Accounting ─────────
 
 export function renderMoonshot(usage: MoonshotUsage, fmt: Fmt): string[] {
@@ -444,6 +502,7 @@ function buildUsageReportLines(snapshot: UsageSnapshot, opts: UsageReportOptions
 	if (snapshot.go) lines.push(...renderGoWindows(snapshot.go, fmt, useColor));
 	if (snapshot.openrouter) lines.push(...renderOpenRouter(snapshot.openrouter, fmt));
 	if (snapshot.deepseek) lines.push(...renderDeepSeek(snapshot.deepseek, fmt));
+	if (snapshot.vercelAiGateway) lines.push(...renderVercelAiGateway(snapshot.vercelAiGateway, fmt));
 	for (const usage of snapshot.moonshots ?? []) lines.push(...renderMoonshot(usage, fmt));
 	for (const usage of snapshot.minimax ?? []) {
 		if (usage.kind === "token-plan" && !usageHasData(usage)) continue;
@@ -486,6 +545,46 @@ export function buildStartupUsageMessage(snapshot: UsageSnapshot, includeHelp: b
 		helpLine: includeHelp ? USAGE_WIDGET_HELP : undefined,
 	});
 
+	return lines.join("\n");
+}
+
+/** Focused on-demand report for Vercel AI Gateway and OpenCode Go. */
+export function buildLimitsMessage(snapshot: UsageSnapshot): string {
+	const fmt: Fmt = (_color, text) => text;
+	const lines: string[] = [`⚡ Limits`];
+	const heading = (title: string, status?: string) => {
+		lines.push(fmt("dim", DIVIDER));
+		lines.push(status ? `${title} — ${status}` : title);
+	};
+
+	if (snapshot.vercelAiGateway) {
+		const unavailable = snapshot.vercelAiGateway.available === false;
+		heading("Vercel AI Gateway", unavailable ? "allowance exhausted" : undefined);
+		lines.push(...vercelAiGatewayBodyLines(snapshot.vercelAiGateway, fmt));
+	} else {
+		heading("Vercel AI Gateway", "no data");
+	}
+
+	if (snapshot.go && usageHasData(snapshot.go)) {
+		const go = snapshot.go;
+		heading("OpenCode Go", go.status === "available" ? undefined : GO_STATUS_TEXT[go.status]);
+		const windows: Array<[string, UsageWindowLine | undefined]> = [
+			["rolling", go.rolling],
+			["weekly", go.weekly],
+			["monthly", go.monthly],
+		];
+		for (const [label, window] of windows) {
+			if (window?.usedPercent === undefined) continue;
+			const expired = quotaWindowIsExpired(window);
+			const percent = expired ? "--" : `${Math.round(clampPercent(window.usedPercent))}% used`;
+			const reset = expired ? " stale" : resetPhrase(window.resetAt, window.resetAfterSeconds);
+			const color = expired ? "dim" : usageColor(window.usedPercent);
+			lines.push(`  ${fmt("dim", `${label}:`.padEnd(12))}${fmt(color, percent)}${fmt("dim", reset)}`);
+		}
+		if (go.quotaError) lines.push(`  ${fmt("dim", `quota: ${sanitizeDisplayText(go.quotaError, 80)}`)}`);
+	} else {
+		heading("OpenCode Go", "no data");
+	}
 	return lines.join("\n");
 }
 
@@ -537,92 +636,10 @@ function footerSummary(
 	return theme.fg("dim", statusIcon(status));
 }
 
-export function updateFooterStatus(ctx: UsageContext, snapshot: UsageSnapshot): void {
+export function updateFooterStatus(ctx: UsageContext, _snapshot: UsageSnapshot): void {
 	if (!ctx.hasUI) return;
-
-	const { codex, anthropic, copilot, go, subscriptions } = snapshot;
-	const theme = ctx.ui.theme;
-	const dim = (text: string) => theme.fg("dim", text);
-	const parts: string[] = [];
-	const addPart = (label: string, limited: boolean, summary: string) => {
-		parts.push(`${dim(`${label}${limited ? " limited" : ""}:`)}${summary}`);
-	};
-
-	if (codexUsageHasData(codex)) {
-		const limited = codex.rateLimited;
-		const quotaParts = footerQuotaParts(theme, [
-			{ usedPercent: codex.primaryUsedPercent, resetAt: codex.primaryResetAt, resetAfterSeconds: codex.primaryResetAfterSeconds },
-			{ usedPercent: codex.secondaryUsedPercent, resetAt: codex.secondaryResetAt, resetAfterSeconds: codex.secondaryResetAfterSeconds },
-		]);
-		const retryDuration = resetDuration(codex.primaryResetAt, codex.primaryResetAfterSeconds);
-		if (limited && codex.primaryUsedPercent === undefined && retryDuration) {
-			quotaParts.unshift(theme.fg("warning", `⏳/${retryDuration}`));
-		}
-		const fallback = limited ? "⏳" : "✓";
-		const summary = quotaParts.length > 0
-			? quotaParts.join(dim(","))
-			: theme.fg(limited ? "warning" : "dim", fallback);
-		addPart("Codex", limited, summary);
-	}
-	if (usageHasData(anthropic)) {
-		addPart("Claude", anthropic.status === "rate_limited", footerSummary(theme, [
-			{ usedPercent: anthropic.fiveHour?.utilizationPercent, resetAt: anthropic.fiveHour?.resetAt, resetAfterSeconds: anthropic.fiveHour?.resetAfterSeconds },
-			{ usedPercent: anthropic.weekly?.utilizationPercent, resetAt: anthropic.weekly?.resetAt, resetAfterSeconds: anthropic.weekly?.resetAfterSeconds },
-		], anthropic.status, anthropic.retryAfterSeconds, anthropic.retryResetAt));
-	}
-	if (usageHasData(copilot)) {
-		addPart("Copilot", copilot.status === "rate_limited" || copilot.status === "credits_error", footerSummary(theme, [
-			{ ...copilot.premiumRequests, suffix: "p" },
-			{ ...copilot.requests, suffix: "r" },
-		], copilot.status, copilot.retryAfterSeconds, copilot.retryResetAt));
-	}
-	for (const subscription of [go, ...subscriptions]) {
-		if (!usageHasData(subscription)) continue;
-		addPart(
-			subscription.shortLabel,
-			subscription.status === "rate_limited" || subscription.status === "credits_error",
-			footerSummary(theme, [
-				{ ...subscription.rolling, suffix: "r" },
-				{ ...subscription.weekly, suffix: "w" },
-				{ ...subscription.monthly, suffix: "m" },
-			], subscription.status, subscription.retryAfterSeconds, subscription.retryResetAt),
-		);
-	}
-
-	if (snapshot.openrouter) {
-		addPart("OpenRouter", false, openRouterFooter(snapshot.openrouter, (color, text) => theme.fg(color, text)));
-	}
-	if (snapshot.deepseek) {
-		const summary = deepSeekFooter(snapshot.deepseek, (color, text) => theme.fg(color, text));
-		if (summary) addPart("DeepSeek", false, summary);
-	}
-	for (const usage of snapshot.moonshots ?? []) {
-		const summary = moonshotFooter(usage, (color, text) => theme.fg(color, text));
-		if (summary) addPart(usage.shortLabel, false, summary);
-	}
-	for (const usage of snapshot.minimax ?? []) {
-		if (usage.kind === "token-plan") {
-			if (!usageHasData(usage)) continue;
-			addPart(
-				usage.shortLabel,
-				usage.status === "rate_limited" || usage.status === "credits_error",
-				footerSummary(theme, [
-					{ ...usage.rolling, suffix: "r" },
-					{ ...usage.weekly, suffix: "w" },
-					{ ...usage.monthly, suffix: "m" },
-				], usage.status, usage.retryAfterSeconds, usage.retryResetAt),
-			);
-			continue;
-		}
-		const summary = minimaxFooter(usage, (color, text) => theme.fg(color, text));
-		if (summary) addPart(usage.shortLabel, false, summary);
-	}
-
-	if (parts.length > 0) {
-		ctx.ui.setStatus("pi-usage", `${dim("⚡ ")}${parts.join(dim(" │ "))}`);
-	} else {
-		ctx.ui.setStatus("pi-usage", undefined);
-	}
+	// Limits are intentionally not shown in the bottom status bar; use /limit instead.
+	ctx.ui.setStatus("pi-usage", undefined);
 }
 
 // ───────── Data Presence Guards ─────────

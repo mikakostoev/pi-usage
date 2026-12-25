@@ -22,17 +22,6 @@ const OPENCODE_ZEN_MODELS: SubscriptionProbeModel[] = [
 
 export const SUBSCRIPTION_PROVIDERS: SubscriptionProviderConfig[] = [
 	{
-		provider: "opencode",
-		label: "OpenCode Zen",
-		shortLabel: "Zen",
-		authProviderIds: ["opencode", "opencode-go"],
-		envKeys: ["OPENCODE_API_KEY"],
-		supportedApis: ["openai-completions", "openai-responses", "anthropic-messages"],
-		preferredModelIds: ["big-pickle", "deepseek-v4-flash-free", "gpt-5-nano", "claude-haiku-4-5"],
-		documentedModels: OPENCODE_ZEN_MODELS,
-		quotaHeaderPrefixes: ["opencode"],
-	},
-	{
 		provider: "kimi-coding",
 		label: "Kimi Coding",
 		shortLabel: "Kimi",

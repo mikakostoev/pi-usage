@@ -21,7 +21,7 @@
  */
 
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import type { AnthropicUsage, CodexUsage, CopilotUsage, DeepSeekUsage, MinimaxUsage, MoonshotUsage, OpenCodeGoUsage, OpenRouterUsage, RefreshTrigger, SubscriptionUsage, UsageContext, UsageSnapshot } from "./src/types.ts";
+import type { AnthropicUsage, CodexUsage, CopilotUsage, DeepSeekUsage, MinimaxUsage, MoonshotUsage, OpenCodeGoUsage, OpenRouterUsage, RefreshTrigger, SubscriptionUsage, UsageContext, UsageSnapshot, VercelAiGatewayUsage } from "./src/types.ts";
 import {
 	ANTHROPIC_PROVIDER,
 	AUTO_REFRESH_MINUTES,
@@ -43,6 +43,7 @@ import {
 import { checkOpenRouterUsage, getOpenRouterAuth, OPENROUTER_PROVIDER } from "./src/openrouter.ts";
 import { checkDeepSeekUsage, getDeepSeekAuth, DEEPSEEK_PROVIDER } from "./src/deepseek.ts";
 import { checkMoonshotUsage, getMoonshotAuth, MOONSHOT_PROVIDERS } from "./src/moonshot.ts";
+import { checkVercelAiGatewayUsage, getVercelAiGatewayAuth, VERCEL_AI_GATEWAY_PROVIDER } from "./src/vercel-ai-gateway.ts";
 import { checkMinimaxUsage, getMinimaxAuth, MINIMAX_PROVIDERS } from "./src/minimax.ts";
 import { hasHeaderPrefix } from "./src/headers.ts";
 import { quotaWindowIsExpired } from "./src/format.ts";
@@ -68,6 +69,7 @@ import {
 } from "./src/subscription-probe.ts";
 import { getSubscriptionProviderConfig, SUBSCRIPTION_PROVIDERS } from "./src/subscriptions.ts";
 import {
+	buildLimitsMessage,
 	buildStartupUsageMessage,
 	buildUsageWidget,
 	updateFooterStatus,
@@ -213,6 +215,7 @@ export default function (pi: ExtensionAPI) {
 	let goUsage: OpenCodeGoUsage | undefined;
 	let openrouterUsage: OpenRouterUsage | undefined;
 	let deepseekUsage: DeepSeekUsage | undefined;
+	let vercelAiGatewayUsage: VercelAiGatewayUsage | undefined;
 	const moonshotUsages = new Map<string, MoonshotUsage>();
 	const minimaxUsages = new Map<string, MinimaxUsage>();
 	const subscriptionUsages = new Map<string, SubscriptionUsage>();
@@ -307,6 +310,7 @@ export default function (pi: ExtensionAPI) {
 			codex: codexUsage,
 			openrouter: openrouterUsage,
 			deepseek: deepseekUsage,
+			vercelAiGateway: vercelAiGatewayUsage,
 			moonshots: moonshotUsageList(),
 			minimax: minimaxUsageList(),
 			anthropic: anthropicUsage,
@@ -387,6 +391,7 @@ export default function (pi: ExtensionAPI) {
 		ctx: UsageContext,
 		trigger: RefreshTrigger = "manual",
 		providers?: ReadonlySet<string>,
+		notifyReport = true,
 	): Promise<void> {
 		if (!ctx.hasUI) return;
 		if (isLoading) {
@@ -401,7 +406,7 @@ export default function (pi: ExtensionAPI) {
 
 		try {
 			const showWidget = isUsageWidgetEnabled(ctx);
-			const showStartupReport = !showWidget && trigger !== "auto";
+			const showStartupReport = !showWidget && trigger !== "auto" && notifyReport;
 			widgetLoading = showWidget && trigger !== "auto";
 
 			// Show loading state for user-triggered checks; keep cached values during auto refresh.
@@ -575,6 +580,20 @@ export default function (pi: ExtensionAPI) {
 				() => { deepseekUsage = undefined; },
 			);
 
+			runCheck<VercelAiGatewayUsage>(
+				VERCEL_AI_GATEWAY_PROVIDER,
+				async (providerSignal) => {
+					const auth = await getVercelAiGatewayAuth(ctx);
+					return auth && !providerSignal.aborted ? checkVercelAiGatewayUsage(auth, providerSignal) : undefined;
+				},
+				() => vercelAiGatewayUsage,
+				[],
+				(result) => { vercelAiGatewayUsage = result; },
+				(result) => !result.error,
+				undefined,
+				() => { vercelAiGatewayUsage = undefined; },
+			);
+
 			// Check other OpenAI/Anthropic-compatible subscription providers.
 			for (const providerConfig of SUBSCRIPTION_PROVIDERS) {
 				if (trigger === "auto"
@@ -656,7 +675,7 @@ export default function (pi: ExtensionAPI) {
 			if (refreshTimedOut && trigger !== "auto") {
 				ctx.ui.notify("Some usage checks timed out", "warning");
 			}
-			if (!isUsageWidgetEnabled(ctx) && trigger !== "auto") {
+			if (notifyReport && !isUsageWidgetEnabled(ctx) && trigger !== "auto") {
 				ctx.ui.notify(buildStartupUsageMessage(currentSnapshot(), true), "info");
 			}
 		} finally {
@@ -845,4 +864,23 @@ export default function (pi: ExtensionAPI) {
 			await refreshUsage(ctx, "manual");
 		},
 	});
+
+	// ── /limit command (alias: /limits) ──
+	const registerLimitsCommand = (name: string) => {
+		pi.registerCommand(name, {
+			description: "Show Vercel AI Gateway and OpenCode Go limits",
+			handler: async (_args, ctx) => {
+				if (ctx.hasUI) ctx.ui.notify("⚡ Checking Vercel and OpenCode limits...", "info");
+				await refreshUsage(
+					ctx,
+					"manual",
+					new Set([VERCEL_AI_GATEWAY_PROVIDER, OPENCODE_GO_PROVIDER]),
+					false,
+				);
+				if (ctx.hasUI) ctx.ui.notify(buildLimitsMessage(currentSnapshot()), "info");
+			},
+		});
+	};
+	registerLimitsCommand("limit");
+	registerLimitsCommand("limits");
 }

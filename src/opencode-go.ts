@@ -8,11 +8,14 @@ import type {
 	PassiveUsageUpdate,
 	SelectedModel,
 	SubscriptionQuotaWindow,
+	UsageApiWindows,
 	UsageContext,
 } from "./types.ts";
 import { OPENCODE_GO_DASHBOARD_URL_PREFIX, OPENCODE_GO_PROVIDER } from "./config.ts";
 import { clampPercent, errorText, truncate } from "./format.ts";
+import { parseResetAtSeconds, resetAfterFromAt } from "./headers.ts";
 import { cancelResponseBody, fetchWithTimeout, piUsageUserAgent, readResponseText } from "./http.ts";
+import { jsonNumber, jsonObject } from "./json.ts";
 import {
 	checkSubscriptionProviderUsage,
 	getSubscriptionAuth,
@@ -25,20 +28,53 @@ import {
 
 // ───────── Constants ─────────
 
-const PREFERRED_GO_PROBE_MODEL = "qwen3.5-plus";
+export const OPENCODE_GO_USAGE_URL = "https://opencode.ai/inference/go/v1/usage";
+
+const PREFERRED_GO_PROBE_MODEL = "deepseek-v4.1-flash";
 
 const DOCUMENTED_GO_MODELS: GoCheckModel[] = [
 	{ id: PREFERRED_GO_PROBE_MODEL, api: "openai-completions", endpoint: "https://opencode.ai/zen/go/v1/chat/completions", costRank: 1 },
-	{ id: "minimax-m2.5", api: "anthropic-messages", endpoint: "https://opencode.ai/zen/go/v1/messages", costRank: 2 },
-	{ id: "minimax-m2.7", api: "anthropic-messages", endpoint: "https://opencode.ai/zen/go/v1/messages", costRank: 3 },
-	{ id: "qwen3.6-plus", api: "openai-completions", endpoint: "https://opencode.ai/zen/go/v1/chat/completions", costRank: 4 },
-	{ id: "mimo-v2-omni", api: "openai-completions", endpoint: "https://opencode.ai/zen/go/v1/chat/completions", costRank: 5 },
-	{ id: "kimi-k2.5", api: "openai-completions", endpoint: "https://opencode.ai/zen/go/v1/chat/completions", costRank: 6 },
-	{ id: "glm-5", api: "openai-completions", endpoint: "https://opencode.ai/zen/go/v1/chat/completions", costRank: 7 },
-	{ id: "kimi-k2.6", api: "openai-completions", endpoint: "https://opencode.ai/zen/go/v1/chat/completions", costRank: 8 },
-	{ id: "mimo-v2-pro", api: "openai-completions", endpoint: "https://opencode.ai/zen/go/v1/chat/completions", costRank: 9 },
-	{ id: "glm-5.1", api: "openai-completions", endpoint: "https://opencode.ai/zen/go/v1/chat/completions", costRank: 10 },
+	{ id: "glm-5.3-flash", api: "openai-completions", endpoint: "https://opencode.ai/zen/go/v1/chat/completions", costRank: 2 },
+	{ id: "minimax-m3.1-flash", api: "openai-completions", endpoint: "https://opencode.ai/zen/go/v1/chat/completions", costRank: 3 },
+	{ id: "qwen3.8-flash", api: "openai-completions", endpoint: "https://opencode.ai/zen/go/v1/chat/completions", costRank: 4 },
+	{ id: "mimo-v2.6-flash", api: "openai-completions", endpoint: "https://opencode.ai/zen/go/v1/chat/completions", costRank: 5 },
+	{ id: "kimi-k3.2-flash", api: "openai-completions", endpoint: "https://opencode.ai/zen/go/v1/chat/completions", costRank: 6 },
+	{ id: "claude-haiku-5-5", api: "anthropic-messages", endpoint: "https://opencode.ai/zen/go/v1/messages", costRank: 7 },
 ];
+
+/** Parse one OpenCode Go usage meter from `GET /inference/go/v1/usage`. */
+function parseGoUsageMeter(value: unknown): SubscriptionQuotaWindow | undefined {
+	const meter = jsonObject(value);
+	if (!meter) return undefined;
+	const percent = jsonNumber(meter.percent);
+	const status = typeof meter.status === "string" ? meter.status : undefined;
+	const usedPercent = percent !== undefined
+		? clampPercent(percent)
+		: status === "rate-limited"
+			? 100
+			: undefined;
+	if (usedPercent === undefined) return undefined;
+	const resetAt = parseResetAtSeconds(typeof meter.resetsAt === "string" ? meter.resetsAt : undefined);
+	return {
+		usedPercent,
+		remainingPercent: clampPercent(100 - usedPercent),
+		resetAt: resetAt > 0 ? resetAt : undefined,
+		resetAfterSeconds: resetAfterFromAt(resetAt),
+	};
+}
+
+/** Parse OpenCode Go `GET /inference/go/v1/usage` payload into generic quota windows. */
+export function parseOpenCodeGoUsagePayload(payload: unknown): UsageApiWindows | undefined {
+	const data = jsonObject(payload);
+	const usage = jsonObject(data?.usage);
+	if (!usage) return undefined;
+	const windows: UsageApiWindows = {
+		rolling: parseGoUsageMeter(usage.rolling),
+		weekly: parseGoUsageMeter(usage.weekly),
+		monthly: parseGoUsageMeter(usage.monthly),
+	};
+	return windows.rolling || windows.weekly || windows.monthly ? windows : undefined;
+}
 
 const OPENCODE_GO_PROVIDER_CONFIG: SubscriptionProviderConfig = {
 	provider: OPENCODE_GO_PROVIDER,
@@ -50,6 +86,10 @@ const OPENCODE_GO_PROVIDER_CONFIG: SubscriptionProviderConfig = {
 	preferredModelIds: [PREFERRED_GO_PROBE_MODEL],
 	documentedModels: DOCUMENTED_GO_MODELS,
 	quotaHeaderPrefixes: ["opencode-go", "opencode"],
+	usageApi: {
+		url: OPENCODE_GO_USAGE_URL,
+		parse: parseOpenCodeGoUsagePayload,
+	},
 };
 
 const GO_QUOTA_HEADER_PREFIXES = OPENCODE_GO_PROVIDER_CONFIG.quotaHeaderPrefixes!;

@@ -1,7 +1,7 @@
 {
   "name": "@mtrojnar/pi-usage",
   "version": "0.3.0",
-  "description": "Usage, rate-limit, and spending monitor for pi coding agent: Codex, Claude, Copilot, OpenCode, DeepSeek, Moonshot and MiniMax balance, and OpenRouter daily spend, key budgets, and account credits.",
+  "description": "Usage, rate-limit, and spending monitor for pi coding agent, with Vercel AI Gateway and OpenCode Go support and an on-demand /limit command.",
   "license": "MIT",
   "author": "timm-u and Michał Trojnara",
   "authors": [
@@ -57,11 +57,11 @@
   ],
   "repository": {
     "type": "git",
-    "url": "https://github.com/mtrojnar/pi-usage.git"
+    "url": "https://github.com/mikakostoev/pi-usage.git"
   },
-  "homepage": "https://github.com/mtrojnar/pi-usage",
+  "homepage": "https://github.com/mikakostoev/pi-usage",
   "bugs": {
-    "url": "https://github.com/mtrojnar/pi-usage/issues"
+    "url": "https://github.com/mikakostoev/pi-usage/issues"
   },
   "engines": {
     "node": ">=22.19.0"
