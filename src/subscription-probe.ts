@@ -10,7 +10,7 @@ import type {
 	UsageContext,
 	UsageApiWindows,
 } from "./types.ts";
-import { resolveBoundProviderAuth } from "./auth.ts";
+import { getProviderModels, resolveBoundProviderAuth } from "./auth.ts";
 import { clampPercent, errorText } from "./format.ts";
 import { fetchSameOrigin, fetchSameOriginWithTimeout, isSameHttpOrigin, piUsageUserAgent, readErrorDetail, readResponseJson } from "./http.ts";
 import {
@@ -97,7 +97,7 @@ export async function getSubscriptionCheckModels(
 			modelsById.set(model.id, model);
 		}
 	};
-	const providerModels = ctx?.modelRegistry.getProvider(config.provider)?.getModels() ?? [];
+	const providerModels = getProviderModels(ctx, config.provider);
 	for (const model of providerModels as readonly PiModelLike[]) {
 		const api = asProbeApi(model.api);
 		if (!api || !allowedApis.has(api)) continue;

@@ -15,7 +15,7 @@ import {
 	GITHUB_COPILOT_PROBE_MODEL,
 	GITHUB_COPILOT_PROVIDER,
 } from "./config.ts";
-import { readStoredCredential, resolveProviderAuth, resolveProviderBaseUrl } from "./auth.ts";
+import { getProviderModels, readStoredCredential, resolveProviderAuth, resolveProviderBaseUrl } from "./auth.ts";
 import { clampPercent } from "./format.ts";
 import { fetchSameOrigin, isSameHttpOrigin } from "./http.ts";
 import {
@@ -257,7 +257,7 @@ async function getCopilotCheckModels(ctx: Pick<UsageContext, "modelRegistry">, a
 	const modelsById = new Map<string, CopilotCheckModel>();
 	const allowed = auth.availableModelIds ? new Set(auth.availableModelIds) : undefined;
 
-	const providerModels = ctx.modelRegistry.getProvider(GITHUB_COPILOT_PROVIDER)?.getModels() ?? [];
+	const providerModels = getProviderModels(ctx, GITHUB_COPILOT_PROVIDER);
 	for (const model of providerModels as readonly PiModelLike[]) {
 		const api = asProbeApi(model.api);
 		if (!api || (allowed && !allowed.has(model.id))) continue;

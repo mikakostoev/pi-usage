@@ -13,7 +13,7 @@ import {
 	ANTHROPIC_PROBE_MODEL,
 	ANTHROPIC_USAGE_URL,
 } from "./config.ts";
-import { resolveBoundProviderAuth } from "./auth.ts";
+import { getProviderModels, resolveBoundProviderAuth } from "./auth.ts";
 import { clampPercent, errorText } from "./format.ts";
 import { jsonNumber, jsonObject } from "./json.ts";
 import {
@@ -232,7 +232,7 @@ async function getAnthropicCheckModels(
 		}
 	};
 
-	const providerModels = ctx.modelRegistry.getProvider(ANTHROPIC_PROVIDER)?.getModels() ?? [];
+	const providerModels = getProviderModels(ctx, ANTHROPIC_PROVIDER);
 	for (const model of providerModels as readonly PiModelLike[]) {
 		if (model.api !== "anthropic-messages") continue;
 		addModel({

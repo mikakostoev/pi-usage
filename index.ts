@@ -222,7 +222,21 @@ export default function (pi: ExtensionAPI) {
 
 	// Refresh bookkeeping.
 	let isLoading = false;
+	let refreshCompletion: Promise<void> = Promise.resolve();
+	let resolveRefreshCompletion: (() => void) | undefined;
 	let widgetLoading = false;
+
+	function beginRefreshCompletion(): void {
+		if (!resolveRefreshCompletion) {
+			refreshCompletion = new Promise<void>((resolve) => { resolveRefreshCompletion = resolve; });
+		}
+	}
+
+	function endRefreshCompletion(): void {
+		const resolve = resolveRefreshCompletion;
+		resolveRefreshCompletion = undefined;
+		resolve?.();
+	}
 	let refreshTimer: TimerHandle | undefined;
 	let displayTimer: TimerHandle | undefined;
 	let startupDelayTimer: TimerHandle | undefined;
@@ -395,10 +409,14 @@ export default function (pi: ExtensionAPI) {
 	): Promise<void> {
 		if (!ctx.hasUI) return;
 		if (isLoading) {
-			if (trigger !== "auto") ctx.ui.notify("Usage check already in progress", "info");
+			if (trigger !== "auto") {
+				ctx.ui.notify("Usage check already in progress", "info");
+				await refreshCompletion;
+			}
 			return;
 		}
 		isLoading = true;
+		beginRefreshCompletion();
 		const generation = sessionGeneration;
 		const controller = new AbortController();
 		let refreshTimedOut = false;
@@ -682,6 +700,7 @@ export default function (pi: ExtensionAPI) {
 			if (refreshController === controller) refreshController = undefined;
 			widgetLoading = false;
 			isLoading = false;
+			endRefreshCompletion();
 		}
 	}
 
@@ -823,11 +842,12 @@ export default function (pi: ExtensionAPI) {
 		if (PROACTIVE_REFRESH_ENABLED && (event.reason === "startup" || event.reason === "reload")) {
 			// Block /usage during startup delay to avoid duplicate checks
 			isLoading = true;
+			beginRefreshCompletion();
 			startupDelayTimer = stopTimer(startupDelayTimer);
 			// Small delay to let TUI settle, then refresh; start timers only after first check
 			startupDelayTimer = setTimeout(() => {
 				startupDelayTimer = undefined;
-				if (generation !== sessionGeneration) return;
+				if (generation !== sessionGeneration) { endRefreshCompletion(); return; }
 				isLoading = false;
 				refreshUsage(ctx, "startup")
 					.catch(() => {})
@@ -855,6 +875,7 @@ export default function (pi: ExtensionAPI) {
 		codexResponseRefreshController = undefined;
 		widgetLoading = false;
 		isLoading = false;
+		endRefreshCompletion();
 	});
 
 	// ── /usage command ──
