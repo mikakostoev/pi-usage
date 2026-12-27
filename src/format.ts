@@ -60,12 +60,7 @@ export function usageColor(percent: number): ThemeColor {
 	return "success";
 }
 
-export function statusIcon(status: GoModelStatus): string {
-	switch (status) {
-		case "available": return "✓";
-		case "rate_limited": return "⏳";
-		case "credits_error": return "✗";
-		case "error": return "⚠";
-		case "no_key": return "—";
-	}
+export function statusIcon(_status: GoModelStatus): string {
+	// Status is conveyed by the adjacent status text; no emoji glyphs.
+	return "";
 }

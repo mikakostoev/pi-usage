@@ -1901,24 +1901,10 @@ describe("formatResetTime", () => {
 // ───────── statusIcon ─────────
 
 describe("statusIcon", () => {
-	it("returns check for available", () => {
-		assert.equal(statusIcon("available"), "✓");
-	});
-
-	it("returns hourglass for rate_limited", () => {
-		assert.equal(statusIcon("rate_limited"), "⏳");
-	});
-
-	it("returns cross for credits_error", () => {
-		assert.equal(statusIcon("credits_error"), "✗");
-	});
-
-	it("returns warning for error", () => {
-		assert.equal(statusIcon("error"), "⚠");
-	});
-
-	it("returns em-dash for no_key", () => {
-		assert.equal(statusIcon("no_key"), "—");
+	it("is empty to keep output emoji-free", () => {
+		for (const status of ["available", "rate_limited", "credits_error", "error", "no_key"] as const) {
+			assert.equal(statusIcon(status), "");
+		}
 	});
 });
 
@@ -2117,7 +2103,7 @@ describe("renderCodexWindows", () => {
 			identity,
 			false,
 		);
-		assert.match(result.join("\n"), /✗ Codex/);
+		assert.match(result.join("\n"), /Codex — API connection failed/);
 		assert.match(result.join("\n"), /API connection failed/);
 	});
 
@@ -2420,8 +2406,8 @@ describe("unified quota rendering", () => {
 			buildStartupUsageMessage(snapshot),
 		];
 		for (const report of reports) {
-			assert.match(report, /✓ OpenCode Go — available/);
-			assert.match(report, /✓ Vercel AI Gateway — available/);
+			assert.match(report, /^OpenCode Go — available$/m);
+			assert.match(report, /^Vercel AI Gateway — available$/m);
 			assert.match(report, /  rolling:    20% used/);
 			assert.match(report, /  weekly:     40% used/);
 			assert.match(report, /  monthly:    60% used/);

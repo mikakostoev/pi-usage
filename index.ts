@@ -411,7 +411,7 @@ export default function (pi: ExtensionAPI) {
 
 			// Show loading state for user-triggered checks; keep cached values during auto refresh.
 			renderCachedUsage(ctx, widgetLoading);
-			if (showStartupReport) ctx.ui.notify("⚡ Checking usage limits...", "info");
+			if (showStartupReport) ctx.ui.notify("Checking usage limits...", "info");
 
 			const checks: Promise<void>[] = [];
 			const signal = controller.signal;
@@ -870,7 +870,7 @@ export default function (pi: ExtensionAPI) {
 		pi.registerCommand(name, {
 			description: "Show Vercel AI Gateway and OpenCode Go limits",
 			handler: async (_args, ctx) => {
-				if (ctx.hasUI) ctx.ui.notify("⚡ Checking Vercel and OpenCode limits...", "info");
+				if (ctx.hasUI) ctx.ui.notify("Checking Vercel and OpenCode limits...", "info");
 				await refreshUsage(
 					ctx,
 					"manual",

@@ -22,7 +22,6 @@ import {
 	progressBar,
 	quotaWindowIsExpired,
 	sanitizeDisplayText,
-	statusIcon,
 	usageColor,
 } from "./format.ts";
 
@@ -188,7 +187,7 @@ export function codexWindowLabel(windowMinutes: number, fallback: "5hr" | "week"
 
 export function renderCodexWindows(codex: CodexUsage, fmt: Fmt, useColor: boolean): string[] {
 	if (codex.error && !codex.rateLimited) {
-		return sectionLines(fmt, "✗ Codex", "error", `— ${sanitizeDisplayText(codex.error, 120)}`);
+		return sectionLines(fmt, "Codex", "error", `— ${sanitizeDisplayText(codex.error, 120)}`);
 	}
 
 	const planLabel = codex.planType !== "unknown" ? ` (${sanitizeDisplayText(codex.planType, 24)})` : "";
@@ -218,7 +217,7 @@ export function renderCodexWindows(codex: CodexUsage, fmt: Fmt, useColor: boolea
 		lines.push(`  ${fmt("dim", `credits: ${sanitizeDisplayText(codex.creditsBalance, 32)}`)}`);
 	}
 	if (codex.primaryOverSecondaryLimitPercent > 0) {
-		lines.push(`  ${fmt("warning", `⚠ ${primaryLabel} exceeds ${secondaryLabel} allocation: ${codex.primaryOverSecondaryLimitPercent}%`)}`);
+		lines.push(`  ${fmt("warning", `${primaryLabel} exceeds ${secondaryLabel} allocation: ${codex.primaryOverSecondaryLimitPercent}%`)}`);
 	}
 
 	return lines;
@@ -236,7 +235,7 @@ export function renderAnthropicWindows(anthropic: AnthropicUsage, fmt: Fmt, useC
 	return [
 		...sectionLines(
 			fmt,
-			`${statusIcon(anthropic.status)} Anthropic`,
+			"Anthropic",
 			STATUS_COLOR[anthropic.status],
 			`(${authLabel}) — ${ANTHROPIC_STATUS_TEXT[anthropic.status]}`,
 		),
@@ -259,7 +258,7 @@ export function renderCopilotWindows(copilot: CopilotUsage, fmt: Fmt, useColor: 
 	return [
 		...sectionLines(
 			fmt,
-			`${statusIcon(copilot.status)} GitHub Copilot`,
+			"GitHub Copilot",
 			STATUS_COLOR[copilot.status],
 			`— ${COPILOT_STATUS_TEXT[copilot.status]}`,
 		),
@@ -285,7 +284,7 @@ export function renderSubscriptionWindows(subscription: SubscriptionUsage, fmt: 
 	return [
 		...sectionLines(
 			fmt,
-			`${statusIcon(subscription.status)} ${subscription.label}`,
+			subscription.label,
 			STATUS_COLOR[subscription.status],
 			`— ${GO_STATUS_TEXT[subscription.status]}${plan ? ` · ${plan}` : ""}`,
 		),
@@ -302,7 +301,7 @@ export function renderGoWindows(go: OpenCodeGoUsage, fmt: Fmt, useColor: boolean
 	const lines = [
 		...sectionLines(
 			fmt,
-			`${statusIcon(go.status)} ${go.label}`,
+			go.label,
 			STATUS_COLOR[go.status],
 			`— ${GO_STATUS_TEXT[go.status]}${plan ? ` · ${plan}` : ""}`,
 		),
@@ -460,7 +459,7 @@ export function renderVercelAiGateway(usage: VercelAiGatewayUsage, fmt: Fmt, use
 	const status: GoModelStatus = unavailable ? "credits_error" : "available";
 	const lines = sectionLines(
 		fmt,
-		`${statusIcon(status)} Vercel AI Gateway`,
+		"Vercel AI Gateway",
 		STATUS_COLOR[status],
 		`— ${unavailable ? "allowance exhausted" : GO_STATUS_TEXT[status]}`,
 	);
@@ -549,7 +548,7 @@ function buildUsageReportLines(snapshot: UsageSnapshot, opts: UsageReportOptions
 	const { fmt, bold, useColor } = opts;
 	const lines: string[] = [];
 
-	lines.push(bold(fmt("accent", "⚡ Usage Limits")));
+	lines.push(bold(fmt("accent", "Usage Limits")));
 
 	if (snapshot.codex) lines.push(...renderCodexWindows(snapshot.codex, fmt, useColor));
 	if (snapshot.anthropic) lines.push(...renderAnthropicWindows(snapshot.anthropic, fmt, useColor));
@@ -580,7 +579,7 @@ export function buildUsageWidget(snapshot: UsageSnapshot, theme: Theme, loading:
 	});
 	if (loading) {
 		lines.push(theme.fg("dim", DIVIDER));
-		lines.push(theme.fg("muted", "⚡ Checking usage limits..."));
+		lines.push(theme.fg("muted", "Checking usage limits..."));
 	}
 	return lines;
 }
@@ -600,7 +599,7 @@ export function buildStartupUsageMessage(snapshot: UsageSnapshot): string {
 /** Focused on-demand report for Vercel AI Gateway and OpenCode Go. */
 export function buildLimitsMessage(snapshot: UsageSnapshot): string {
 	const fmt: Fmt = (_color, text) => text;
-	const lines: string[] = [`⚡ Limits`];
+	const lines: string[] = ["Limits"];
 	const heading = (title: string, status?: string) => {
 		lines.push(fmt("dim", DIVIDER));
 		lines.push(status ? `${title} — ${status}` : title);
